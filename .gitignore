@@ -8,3 +8,6 @@ playwright-report/
 test-results/
 
 *.tsbuildinfo
+
+# local-only: Claude Code agents/config
+.claude/
