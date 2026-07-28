@@ -14,18 +14,17 @@ Everything runs in Docker.
 Prerequisites: Docker + Docker Compose. Nothing else is needed on the host.
 
 ```bash
-docker compose up -d postgres          # start the database
-docker compose up -d backend           # runs migrations, then starts the API on :3000
-docker compose exec backend npm run seed   # 20 drones / 50 missions / 30 maintenance logs
-docker compose up -d frontend          # UI on :5173
+docker compose up -d      # builds + starts postgres, backend, frontend, adminer
 ```
+
+That's it. On first run the backend container **applies migrations and seeds** the database
+(20 drones / 50 missions / 30 maintenance logs), then starts. Migrations and the seed both run on
+every boot but are safe to repeat — the schema is migration-managed (`synchronize` is `false`
+everywhere) and the seed skips itself if data already exists (`SEED_FORCE=true` to reseed).
 
 - API: http://localhost:3000/api
 - UI: http://localhost:5173
 - DB admin (Adminer): http://localhost:8081 (server `postgres`, user/pass/db `skyops`)
-
-The backend container applies migrations on boot (`npm run migration:run`) — the schema is
-**migration-managed**, `synchronize` is `false` everywhere.
 
 ### Running tests
 

@@ -47,8 +47,8 @@ services:
       - ./backend:/app
       - backend_node_modules:/app/node_modules
     # On boot: apply migrations (schema is migration-managed, never auto-synced),
-    # then start Nest in watch mode. Seed is a separate manual step.
-    command: sh -c "npm run migration:run && npm run start:dev"
+    # seed once (idempotent — skips if data already exists), then start Nest.
+    command: sh -c "npm run migration:run && npm run seed && npm run start:dev"
 
   frontend:
     build:

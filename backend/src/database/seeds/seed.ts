@@ -48,6 +48,19 @@ const serialFor = (i: number) => `SKY-${base36(1000 + i, 4)}-${base36(4000 + i *
 async function main(): Promise<void> {
   const policy = new StandardMaintenancePolicy();
   await dataSource.initialize();
+
+  // Idempotent by default: skip if the fleet is already seeded, so `docker
+  // compose up` can run this on every boot without wiping data. Set
+  // SEED_FORCE=true to truncate and reseed from scratch.
+  const [{ count }] = await dataSource.query<Array<{ count: string }>>(
+    'SELECT COUNT(*) AS count FROM drones',
+  );
+  if (Number(count) > 0 && process.env.SEED_FORCE !== 'true') {
+    console.log(`Skipping seed: ${count} drones already present (set SEED_FORCE=true to reseed).`);
+    await dataSource.destroy();
+    return;
+  }
+
   await dataSource.query('TRUNCATE "maintenance_logs", "missions", "drones" RESTART IDENTITY CASCADE');
 
   const now = new Date();
