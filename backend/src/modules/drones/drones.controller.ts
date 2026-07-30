@@ -9,6 +9,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { Clock } from '../../common/clock/clock';
 import { PaginatedResult, paginated } from '../../common/dto/pagination.dto';
 import { toMaintenanceLogResponse } from '../maintenance/dto/maintenance-response.dto';
@@ -19,6 +20,7 @@ import { CreateDroneDto } from './dto/create-drone.dto';
 import { DroneQueryDto } from './dto/drone-query.dto';
 import { DroneResponse, toDroneResponse } from './dto/drone-response.dto';
 
+@ApiTags('drones')
 @Controller('drones')
 export class DronesController {
   constructor(

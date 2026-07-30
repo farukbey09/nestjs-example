@@ -9,6 +9,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { PaginatedResult, paginated } from '../../common/dto/pagination.dto';
 import { MissionsService } from './missions.service';
 import { MissionQueryDto } from './dto/mission-query.dto';
@@ -16,6 +17,7 @@ import { MissionResponse, toMissionResponse } from './dto/mission-response.dto';
 import { AbortMissionDto, CompleteMissionDto } from './dto/mission-transition.dto';
 import { ScheduleMissionDto } from './dto/schedule-mission.dto';
 
+@ApiTags('missions')
 @Controller('missions')
 export class MissionsController {
   constructor(private readonly missions: MissionsService) {}

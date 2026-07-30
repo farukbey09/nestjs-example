@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Post,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { MaintenanceService } from './maintenance.service';
 import { RecordMaintenanceDto } from './dto/record-maintenance.dto';
 import {
@@ -16,6 +17,7 @@ import {
 } from './dto/maintenance-response.dto';
 
 /** Maintenance logs are a nested resource under a drone. */
+@ApiTags('maintenance')
 @Controller('drones/:droneId/maintenance-logs')
 export class MaintenanceController {
   constructor(private readonly maintenance: MaintenanceService) {}
