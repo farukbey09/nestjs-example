@@ -38,6 +38,13 @@ services:
       DB_NAME: skyops
       PORT: 3000
       NODE_ENV: development
+      # Testcontainers runs inside this container (Docker-first: no host Node). It
+      # starts a throwaway Postgres as a SIBLING on the host daemon via the mounted
+      # socket below; that container's port is published on the host, so reach it
+      # via the host gateway rather than this container's localhost.
+      TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "3000:3000"
     depends_on:
@@ -46,6 +53,9 @@ services:
     volumes:
       - ./backend:/app
       - backend_node_modules:/app/node_modules
+      # Docker-out-of-Docker: lets Testcontainers drive the host daemon to spin up
+      # the throwaway Postgres for integration tests. Unused during normal runtime.
+      - /var/run/docker.sock:/var/run/docker.sock
     # On boot: apply migrations (schema is migration-managed, never auto-synced),
     # seed once (idempotent — skips if data already exists), then start Nest.
     command: sh -c "npm run migration:run && npm run seed && npm run start:dev"

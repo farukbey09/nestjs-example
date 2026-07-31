@@ -16,6 +16,7 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
+    "test:cov:full": "jest --config ./test/jest-cov-full.json --runInBand --coverage",
     "test:integration": "jest --config ./test/jest-integration.json --runInBand",
     "typeorm": "typeorm-ts-node-commonjs -d src/config/data-source.ts",
     "migration:generate": "npm run typeorm -- migration:generate",
@@ -78,7 +79,18 @@
       "^.+\\.(t|j)s$": "ts-jest"
     },
     "collectCoverageFrom": [
-      "**/*.(t|j)s"
+      "**/*.(t|j)s",
+      "!**/*.module.ts",
+      "!**/*.entity.ts",
+      "!**/*.dto.ts",
+      "!**/*.enums.ts",
+      "!**/main.ts",
+      "!**/config/**",
+      "!**/database/**",
+      "!**/domain/*.repository.ts",
+      "!**/domain/*-unit-of-work.ts",
+      "!**/domain/*.read-repository.ts",
+      "!**/clock/fixed-clock.ts"
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node"
