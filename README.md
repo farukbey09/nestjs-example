@@ -23,6 +23,7 @@ every boot but are safe to repeat — the schema is migration-managed (`synchron
 everywhere) and the seed skips itself if data already exists (`SEED_FORCE=true` to reseed).
 
 - API: http://localhost:3000/api
+- **API docs (Swagger UI): http://localhost:3000/api/docs**
 - UI: http://localhost:5173
 - DB admin (Adminer): http://localhost:8081 (server `postgres`, user/pass/db `skyops`)
 
@@ -33,7 +34,13 @@ everywhere) and the seed skips itself if data already exists (`SEED_FORCE=true` 
 docker compose exec backend npm test
 
 # Integration tests (spins up a throwaway Postgres via Testcontainers, runs real migrations)
+# Runs inside the container; Testcontainers drives the host Docker daemon through the
+# socket mounted into the backend service (docker-compose.yml) — no host-level Node needed.
 docker compose exec backend npm run test:integration
+
+# Coverage — unit + integration in one run, boilerplate excluded (see "Coverage" below)
+# 91% statements (97 tests).
+docker compose exec backend npm run test:cov:full
 
 # Frontend E2E (against the running stack, no mocking)
 cd frontend && npm install && npm run test:e2e:install && npm run test:e2e
@@ -77,22 +84,14 @@ backend/src/
 
 ## API reference
 
-Base path: `/api`. All lists are paginated (`?page=&limit=`, max limit 100).
+The full, always-current API contract is served as **interactive Swagger UI** from the running
+stack:
 
-| Method | Path | Purpose |
-|---|---|---|
-| `POST` | `/drones` | Register a drone (`serialNumber`, `model`) |
-| `GET` | `/drones?status=&page=&limit=` | List drones (filter by status) |
-| `GET` | `/drones/:id` | Drone detail + mission & maintenance history |
-| `POST` | `/drones/:id/retire` | Retire a drone (guarded) |
-| `POST` | `/drones/:droneId/maintenance-logs` | Record a maintenance service |
-| `GET` | `/drones/:droneId/maintenance-logs` | Maintenance history for a drone |
-| `POST` | `/missions` | Schedule a mission |
-| `GET` | `/missions?status=&type=&droneId=&from=&to=` | List missions (filters + date range) |
-| `GET` | `/missions/overview` | Upcoming + recent missions (dashboard) |
-| `GET` | `/missions/:id` | Mission detail |
-| `POST` | `/missions/:id/pre-flight-check` · `/start` · `/complete` · `/abort` | Lifecycle transitions |
-| `GET` | `/fleet-health` | Fleet-health report |
+> **http://localhost:3000/api/docs** — every endpoint with request/response schemas, enums, and
+> "Try it out". Raw OpenAPI JSON is at `http://localhost:3000/api/docs-json`.
+
+The spec is generated from the controllers and DTOs, so it never drifts from the code. Base path is
+`/api`; all lists are paginated (`?page=&limit=`, max limit 100).
 
 Errors are structured: `{ statusCode, code, message, path, timestamp }`. Codes are stable and
 machine-readable (e.g. `INVALID_SERIAL_NUMBER`, `MISSION_TIME_OVERLAP`,
@@ -143,18 +142,6 @@ uniqueness/overlap/illegal-transition → 409, business precondition → 422.
 
 ---
 
-## Ambiguity resolutions
-
-The spec leaves a few things open. Decisions made explicit rather than guessed silently:
-
-| Ambiguity | Decision | Why |
-|---|---|---|
-| Does completing a mission that pushes a drone past its threshold auto-set `MAINTENANCE`? | No — the drone stays `AVAILABLE` but is flagged maintenance-due and **cannot be assigned new missions**. `MAINTENANCE` means physically being serviced (set when a maintenance log is recorded). | Keeps `MAINTENANCE` meaningful while still enforcing the compliance rule that overdue drones don't fly. |
-| Can a drone that is currently `IN_MISSION` be assigned a *future* mission? | No — assignment requires the drone to be `AVAILABLE` now. | Literal reading of "only drones with AVAILABLE status can be assigned". Overlap across time is handled separately by the exclusion constraint. |
-| "Maintenance due within 7 days" — does it cover the hour threshold? | The dashboard shows drones whose `nextMaintenanceDueAt ≤ now + 7d`, and separately flags `hoursUntilMaintenance ≤ 0` as overdue (red). | The hour budget can't be turned into a date, so both signals are surfaced. |
-| Lifecycle label `COMPLETE` vs `COMPLETED`? | `COMPLETED`. | The diagram's `COMPLETE` appears to be line-wrapping; `COMPLETED` is consistent with the other participle states. |
-
----
 
 ## OOP & design patterns
 
@@ -174,19 +161,6 @@ The spec leaves a few things open. Decisions made explicit rather than guessed s
 | **Read model (light CQRS)** | `FleetHealthReadRepository` | Reporting is a query concern answered by aggregate SQL, not by loading aggregates. |
 | **Facade / Chain of Responsibility** | services front the controllers; Nest's pipe→guard→interceptor→filter pipeline | Controllers stay thin; validation & error mapping are cross-cutting. |
 
-### Considered and deliberately **not** used
-
-Restraint is the point — every unused pattern would have added indirection without a payoff.
-
-| Pattern | Why not |
-|---|---|
-| **Specification** | Filtering in SQL is more readable and index-able than composing in-memory predicates (which would force full scans). |
-| **Observer / Event Bus** | One service, one transaction. Events would be premature; if services split later, an outbox is the right move. |
-| **Abstract Factory** | Only one persistence technology. A factory over a single product is dead code. |
-| **Visitor** | No type hierarchy to traverse; discriminated unions + `switch` are clearer. |
-| **Singleton (hand-rolled)** | Nest providers are already singleton-scoped. |
-| **Full CQRS / event sourcing** | Read/write load doesn't diverge; a single read-repository is enough. |
-| **Entity inheritance per drone model** | `PHANTOM_4` etc. carry no behavioural difference — an enum + composition suffices. |
 
 ### TypeScript-specific notes
 
@@ -199,14 +173,27 @@ Restraint is the point — every unused pattern would have added indirection wit
 
 ## Testing
 
-- **Unit (Jest, no DB, ~0.6s):** value objects, `MaintenancePolicy` (both the 90-day and 50-hour
+The test pyramid — cheap, fast checks at the base; a few full-stack checks at the top:
+
+| Layer       | Tooling                          | DB?             | What it tests                                              | Speed              |
+| ----------- | -------------------------------- | --------------- | --------------------------------------------------------- | ------------------ |
+| Unit        | Jest                             | ❌ none         | VOs, maintenance policy, state machine, overlap function  | very fast (ms)     |
+| Integration | Testcontainers + real Postgres   | ✅ real         | mission lifecycle, overlap→409, DB-level guard, retire-guard | slow (container boot) |
+| E2E         | Playwright vs docker-compose     | ✅ full stack   | five UI flows: happy path + business-rule guards          | slowest            |
+
+- **Unit (Jest, no DB, ~1s):** value objects, `MaintenancePolicy` (both the 90-day and 50-hour
   paths + boundaries), `MissionStateMachine` (exhaustive 5×5), `TimeWindow` overlap, the `Drone`
-  aggregate rules, and `FleetHealthService` (mocked repositories). **76 tests.**
+  and `MaintenanceLog` aggregate rules, and `FleetHealthService` (mocked repositories). **82 tests.**
 - **Integration (Testcontainers + real Postgres, real migrations):** the full mission lifecycle
   over HTTP (create → schedule → pre-flight → start → complete → verify drone state), the overlap
-  409, the **DB-level `23P01` guarantee** bypassing the service, and the retire guard. **4 tests.**
-- **E2E (Playwright vs the running stack, no mocking):** register a drone → schedule a mission →
-  transition it through states → verify the drone detail reflects the logged hours.
+  409, the **DB-level `23P01` guarantee** bypassing the service, the retire guard, the maintenance
+  recording flow (clock reset, hours-inconsistency 422, retired-drone 409), and the read-side
+  queries (list filters, overview, drone history, fleet-health report). **15 tests.**
+- **E2E (Playwright vs the running stack, no mocking):** the full happy path (register → schedule →
+  transition through states → verify the drone rollup) plus the key business-rule guards driven
+  through the UI — malformed serial rejected, overlapping mission refused, abort-with-reason, and
+  the retire guard on a drone with an upcoming mission. **5 scenarios.**
+
 
 ---
 
